@@ -1214,6 +1214,20 @@ function daysSinceLabel(iso){const d=daysSince(iso);if(d>=999)return'never worn'
 function showToast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2500);}
 function todayStr(){return new Date().toLocaleDateString('en-CA');}
 
+// The outfit a log belongs to. If that outfit has been deleted, stand in with what the log itself saved
+// (its pieces and number), so past days still draw their flat-lay.
+function outfitForLog(log){
+  const o=outfits.find(x=>x.id===log.outfitId);
+  if(o)return o;
+  return {id:log.outfitId,num:log.outfitNum,pieces:log.pieces||[],accessories:[],accByCat:{},seasons:[],conditions:[],lastWorn:'',_deleted:true};
+}
+
+// Next outfit number: highest existing number plus 1 (so deleting outfits never causes a duplicate number)
+function nextOutfitNum(){
+  const nums=outfits.filter(x=>!String(x.id).startsWith('__')).map(x=>parseInt(x.num,10)).filter(n=>!isNaN(n));
+  return (nums.length?Math.max(...nums):0)+1;
+}
+
 // Last worn and wear counts come from the logs. A log counts for the day it is FOR (never the day it was entered),
 // and only days that are today or earlier count, so a future-dated log changes nothing until its day arrives.
 // Items and outfits that appear in no log keep their stored values.
@@ -1260,23 +1274,21 @@ function score(o,dateStr){
     isWeekday=(dayOfWeek>=1&&dayOfWeek<=5);
   }
   
-  // Freshness penalty: only apply to non-work outfits or work outfits on weekends
-  if(!isWeekday||!isWork){
-    const recentPieces=ps.filter(p=>daysSince(p.lastWorn)<6);
-    if(recentPieces.length>0){
-      const freshestDaysAgo=Math.min(...recentPieces.map(p=>daysSince(p.lastWorn)));
-      // Decisive: bigger than the largest possible freshness score (a never-worn piece counts as 999 days),
-      // so any outfit with a piece worn in the last 5 days ranks below every outfit without one.
-      // The three steps keep "worn today" lowest. From 6 days ago on there is no penalty at all.
-      const RECENT_WEAR_BASE=5000;
-      let penalty=0;
-      if(freshestDaysAgo===0)penalty=-(RECENT_WEAR_BASE+200);
-      else if(freshestDaysAgo<=3)penalty=-(RECENT_WEAR_BASE+120);
-      else if(freshestDaysAgo<=5)penalty=-(RECENT_WEAR_BASE+75);
-      itemScore+=penalty;
-    }
+  // Freshness penalty: applies to EVERY outfit (work outfits on weekdays are no longer exempt)
+  const recentPieces=ps.filter(p=>daysSince(p.lastWorn)<6);
+  if(recentPieces.length>0){
+    const freshestDaysAgo=Math.min(...recentPieces.map(p=>daysSince(p.lastWorn)));
+    // Decisive: bigger than the largest possible freshness score (a never-worn piece counts as 999 days),
+    // so any outfit with a piece worn in the last 5 days ranks below every outfit without one.
+    // The three steps keep "worn today" lowest. From 6 days ago on there is no penalty at all.
+    const RECENT_WEAR_BASE=5000;
+    let penalty=0;
+    if(freshestDaysAgo===0)penalty=-(RECENT_WEAR_BASE+200);
+    else if(freshestDaysAgo<=3)penalty=-(RECENT_WEAR_BASE+120);
+    else if(freshestDaysAgo<=5)penalty=-(RECENT_WEAR_BASE+75);
+    itemScore+=penalty;
   }
-  
+
   // Apply work mode penalties based on date context
   if(dateStr){
     if(isWeekday&&!isWork){
@@ -1678,7 +1690,7 @@ function openWearingFromLovedLog(logId){
   const log=wornLogs.find(l=>l.id===logId);
   if(!log)return;
   const o=outfits.find(x=>x.id===log.outfitId);
-  if(!o)return;
+  if(!o){showToast('That outfit has been deleted, so it cannot be worn again.');return;}
   // Clear editingLogId - this should create a NEW log, not edit the old one
   editingLogId=null;
   isWearingLovedOutfit=true;
@@ -1713,8 +1725,7 @@ function renderOutfitsPage(){
   list.innerHTML=page.map(o=>{
     // Loved log card
     if(o._isLovedLog){
-      const logOutfit=outfits.find(x=>x.id===o.outfitId);
-      if(!logOutfit)return'';
+      const logOutfit=outfitForLog(o);
       const wornAccByCat={};
       (o.accessories||[]).forEach(aid=>{const it=getItem(aid);if(it){if(!wornAccByCat[it.cat])wornAccByCat[it.cat]=[];wornAccByCat[it.cat].push(aid);}});
       const tempId='__loved_'+o.id;
@@ -2027,6 +2038,7 @@ let lovedOutfitAccessories=[]; // Store accessories for loved outfit wearing flo
 function editLogAccFromSheet(logId,outfitId){
   const log=wornLogs.find(l=>l.id===logId);
   const o=outfits.find(x=>x.id===outfitId);
+  if(log&&!o){showToast('That outfit has been deleted, so this day cannot be edited. You can still remove it.');return;}
   if(!log||!o)return;
   // Set editingLogId and date FIRST - these must persist
   editingLogId=logId;
@@ -3082,7 +3094,7 @@ function curateSkip(){
 }
 
 function curateSavePair(pieces){
-  const nextNum=outfits.filter(x=>x.id!=='__preview__').length+1;
+  const nextNum=nextOutfitNum();
   const outfit={id:'o'+Date.now()+Math.random().toString(36).slice(2),num:nextNum,pieces,accessories:[],accByCat:{},seasons:[],conditions:[],lastWorn:''};
   outfits.push(outfit);
   curateSavedOutfits.push(outfit);
@@ -3215,7 +3227,7 @@ function updatePreview(){
   const pp=document.getElementById('prev-pieces');
   const btn=document.getElementById('save-btn');
   const extras=document.getElementById('builder-extras');
-  const nextNum=outfits.filter(x=>x.id!=='__preview__').length+1;
+  const nextNum=nextOutfitNum();
   document.getElementById('prev-num').textContent=`Will save as Outfit ${nextNum}`;
   if(!selected.length){
     outfits=outfits.filter(x=>x.id!=='__preview__');
@@ -3294,7 +3306,7 @@ async function saveOutfit(){
     const linked=[...document.querySelectorAll(`.acc-photo-item.linked[id^="at-${cat}-"]`)].map(el=>el.id.replace(`at-${cat}-`,''));
     if(linked.length)accByCat[cat]=linked;
   });
-  const nextNum=outfits.filter(x=>x.id!=='__preview__').length+1;
+  const nextNum=nextOutfitNum();
   const outfit={
     id:'o'+Date.now(),num:nextNum,pieces,
     accessories:Object.values(accByCat).flat(),
@@ -3342,7 +3354,7 @@ function renderCalendar(){
     let thumbsHtml='';
     if(logs.length){
       const firstLog=logs[0];
-      const firstOutfit=outfits.find(x=>x.id===firstLog.outfitId);
+      const firstOutfit=outfitForLog(firstLog);
       if(firstOutfit){
         const wornAccByCat={};
         (firstLog.accessories||[]).forEach(aid=>{const it=getItem(aid);if(it){if(!wornAccByCat[it.cat])wornAccByCat[it.cat]=[];wornAccByCat[it.cat].push(aid);}});
@@ -3559,7 +3571,7 @@ function openDayDetail(dateStr,isFuture){
     const row=document.createElement('div');
     row.className='logged-outfits-row';
     logs.forEach(log=>{
-      const loggedOutfit=outfits.find(x=>x.id===log.outfitId);
+      const loggedOutfit=outfitForLog(log);
       const div=document.createElement('div');
       div.className='logged-outfit';
       let flatlayHtml='';
@@ -3682,6 +3694,34 @@ async function deleteLog(logId,dateStr,isFuture){
 
 function closeDayDetail(){document.getElementById('day-detail').classList.remove('open');}
 
+
+// ===== DELETE IMPOSSIBLE OUTFITS (run deleteImpossibleOutfits() from the browser console on a computer) =====
+// An outfit whose core pieces share no common season can never be suggested. This lists them, asks once, then deletes them
+// one at a time (deleting in parallel can remove the wrong sheet row). Past calendar days that used them keep their picture.
+async function deleteImpossibleOutfits(){
+  const bad=outfits.filter(o=>!String(o.id).startsWith('__')&&outfitSeasonsConflict(o.pieces||[]));
+  if(!bad.length){console.log('No impossible outfits found.');showToast('No impossible outfits found');return;}
+  const worn=bad.filter(o=>wornLogs.some(l=>l.outfitId===o.id)).length;
+  console.log(`Impossible outfits: ${bad.length} (${worn} have been worn). Outfit numbers:`,bad.map(o=>o.num).join(', '));
+  if(!confirm(`Delete ${bad.length} impossible outfits (${worn} of them have been worn)? This cannot be undone.`)){console.log('Cancelled. Nothing deleted.');return;}
+  showSavingOverlay();
+  let done=0,failed=0;
+  for(const o of bad){
+    const res=await apiCall({action:'deleteOutfit',id:o.id});
+    if(res&&res.error){failed++;console.warn('Could not delete outfit',o.num,res.error);}
+    else{done++;outfits=outfits.filter(x=>x.id!==o.id);}
+    if((done+failed)%10===0)console.log(`Handled ${done+failed} of ${bad.length}`);
+  }
+  hideSavingOverlay();
+  try{
+    localStorage.removeItem(CACHE_KEYS.items);localStorage.removeItem(CACHE_KEYS.outfits);
+    localStorage.removeItem(CACHE_KEYS.logs);localStorage.removeItem(CACHE_KEYS.ts);
+  }catch(e){}
+  suggestionCache={};suggestionPages={};suggestionPageIndex={};
+  renderOutfits();renderCalendar();
+  const msg=failed?`Deleted ${done}, ${failed} failed. Run it again.`:`Deleted ${done} impossible outfits.`;
+  console.log(msg);showToast(msg);
+}
 
 // ===== RECALCULATE WORN STATS (run recalculateWornStats() from console to fix historical data) =====
 async function recalculateWornStats(){
