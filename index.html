@@ -506,7 +506,7 @@ html.force-dark-mode{
   <div class="wearing-title" id="wearing-title">Complete your look</div>
   <div class="date-pick-section" id="wearing-date-section">
     <div class="date-pick-label">Which date?</div>
-    <input class="date-input" type="date" id="wearing-date-input" style="width:auto;max-width:180px;">
+    <input class="date-input" type="hidden" id="wearing-date-input" style="width:auto;max-width:180px;">
   </div>
   <div style="margin-top:1.25rem;" class="sec-label">Core pieces</div>
   <div class="wearing-core" id="wearing-core"></div>
@@ -528,6 +528,7 @@ html.force-dark-mode{
   <button class="detail-back" onclick="closeOutfitDetail()">&#8592; Back</button>
   <div class="detail-title" id="outfit-detail-title">Outfit</div>
   <div style="margin-bottom:1.25rem;max-width:260px;" id="outfit-detail-flatlay"></div>
+  <div id="outfit-wx" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:1.25rem;"></div>
   <div id="outfit-detail-acc-summary" style="margin-bottom:1rem;"></div>
   <div class="detail-actions">
     <button class="btn-danger" onclick="deleteOutfitFromDetail()">Delete</button>
@@ -542,7 +543,7 @@ html.force-dark-mode{
   <div class="wearing-title">When are you wearing this?</div>
   <div class="date-pick-section">
     <div class="date-pick-label">Date</div>
-    <input class="date-input" type="date" id="detail-date-input" style="font-size:11px;padding:6px 10px;width:auto;">
+    <input class="date-input" type="hidden" id="detail-date-input" style="font-size:11px;padding:6px 10px;width:auto;">
   </div>
   <button class="btn-outline" style="margin-top:1rem;width:100%;" onclick="openEditAccFromDatePick()">Edit accessories</button>
   <button class="confirm-btn" onclick="confirmWornFromDetail()">Log this outfit</button>
@@ -1150,6 +1151,7 @@ function normalizeItem(i){
     seasons:parseArr(i.seasons),
     conditions:parseArr(i.conditions),
     wornCount:Number(i.wornCount)||0,
+    lastWorn:normaliseDate(i.lastWorn),
     occasion:i.occasion==='true'||i.occasion===true,
     unavailable:i.unavailable==='true'||i.unavailable===true,
     work:i.work==='true'||i.work===true
@@ -1164,6 +1166,8 @@ function normalizeOutfit(o){
   }catch(e){accByCat={};}
   return{...o,
     num:Number(o.num),
+    lastWorn:normaliseDate(o.lastWorn),
+    favourite:String(o.favourite).toLowerCase()==='true',
     pieces:parseArr(o.pieces),
     accessories:parseArr(o.accessories),
     seasons:parseArr(o.seasons),
@@ -1180,7 +1184,7 @@ function normaliseDate(d){
   if(!d)return'';
   const s=String(d).trim();
   if(/^\d{4}-\d{2}-\d{2}$/.test(s))return s;
-  if(s.includes('T'))return s.split('T')[0];
+  if(s.includes('T')){const t=Date.parse(s);return isNaN(t)?s.split('T')[0]:new Date(t+43200000).toISOString().slice(0,10);}
   const dt=new Date(s);
   if(!isNaN(dt))return dt.toLocaleDateString('en-CA');
   return s;
@@ -1201,18 +1205,15 @@ function switchTab(name,btn){
 }
 
 // ===== HELPERS =====
-function getItem(id){return items.find(i=>i.id===id);}
+let _ix=new Map();
+function getItem(id){let k=_ix.get(id);if(k===undefined||!items[k]||items[k].id!==id){_ix=new Map(items.map((i,n)=>[i.id,n]));k=_ix.get(id);}return items[k];}
 function daysAgo(n){const d=new Date();d.setDate(d.getDate()-n);return d.toISOString();}
-function daysSince(iso){
-  if(!iso)return 999;
-  const str=String(iso);
-  // A plain day (YYYY-MM-DD) is compared as whole calendar days, so a log for today reads "today" all day long
-  if(/^\d{4}-\d{2}-\d{2}$/.test(str))return Math.round((new Date(todayStr()+'T12:00:00')-new Date(str+'T12:00:00'))/86400000);
-  return Math.round((Date.now()-new Date(iso))/86400000);
-}
+const dayStr=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const dayNum=s=>{const[y,m,d]=s.split('-').map(Number);return Date.UTC(y,m-1,d)/86400000;};
+function daysSince(iso,ref){if(!iso)return 999;return dayNum(ref||todayStr())-dayNum(normaliseDate(iso));}
 function daysSinceLabel(iso){const d=daysSince(iso);if(d>=999)return'never worn';if(d===0)return'today';if(d===1)return'yesterday';return`${d}d ago`;}
 function showToast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2500);}
-function todayStr(){return new Date().toLocaleDateString('en-CA');}
+function todayStr(){return dayStr(new Date());}
 
 // The outfit a log belongs to. If that outfit has been deleted, stand in with what the log itself saved
 // (its pieces and number), so past days still draw their flat-lay.
@@ -1238,15 +1239,14 @@ function settleWornStats(){
     const d=normaliseDate(l.date);
     const ids=new Set([...(l.pieces||[]),...(l.accessories||[])]);
     ids.forEach(id=>{
-      inItemLog.add(id);
       if(d&&d<=today){
+        inItemLog.add(id);
         itemCount[id]=(itemCount[id]||0)+1;
         if(!itemLast[id]||d>itemLast[id])itemLast[id]=d;
       }
     });
     if(l.outfitId){
-      inOutfitLog.add(l.outfitId);
-      if(d&&d<=today&&(!outfitLast[l.outfitId]||d>outfitLast[l.outfitId]))outfitLast[l.outfitId]=d;
+      if(d&&d<=today){inOutfitLog.add(l.outfitId);if(!outfitLast[l.outfitId]||d>outfitLast[l.outfitId])outfitLast[l.outfitId]=d;}
     }
   });
   items.forEach(it=>{if(inItemLog.has(it.id)){it.wornCount=itemCount[it.id]||0;it.lastWorn=itemLast[it.id]||'';}});
@@ -1260,24 +1260,28 @@ function isWorkOutfit(o){
   const ps=(o.pieces||[]).map(getItem).filter(Boolean);
   return ps.length&&ps.every(p=>p.work);
 }
-function score(o,dateStr){
+function plannedBefore(ref){const t=todayStr(),p={};wornLogs.forEach(l=>{const d=normaliseDate(l.date);if(d>t&&d<ref)[l.outfitId,...(l.pieces||[])].forEach(id=>{if(!p[id]||d>p[id])p[id]=d;});});return p;}
+function score(o,dateStr,plan){
+  const ref=dateStr&&dateStr>todayStr()?dateStr:todayStr();
+  plan=plan||plannedBefore(ref);
+  const since=x=>daysSince(plan[x.id]&&plan[x.id]>(x.lastWorn||'')?plan[x.id]:x.lastWorn,ref);
   const ps=(o.pieces||[]).map(getItem).filter(Boolean);
-  const avg=ps.length?ps.reduce((s,p)=>s+daysSince(p.lastWorn),0)/ps.length:0;
+  const avg=ps.length?ps.reduce((s,p)=>s+since(p),0)/ps.length:0;
   let itemScore=avg*2;
   const isWork=isWorkOutfit(o);
   
   // Determine if weekday/weekend for context
   let isWeekday=false;
   if(dateStr){
-    const date=new Date(dateStr);
+    const date=new Date(dateStr+'T12:00:00');
     const dayOfWeek=date.getDay();
     isWeekday=(dayOfWeek>=1&&dayOfWeek<=5);
   }
   
   // Freshness penalty: applies to EVERY outfit (work outfits on weekdays are no longer exempt)
-  const recentPieces=ps.filter(p=>daysSince(p.lastWorn)<6);
+  const recentPieces=ps.filter(p=>since(p)<6);
   if(recentPieces.length>0){
-    const freshestDaysAgo=Math.min(...recentPieces.map(p=>daysSince(p.lastWorn)));
+    const freshestDaysAgo=Math.min(...recentPieces.map(p=>since(p)));
     // Decisive: bigger than the largest possible freshness score (a never-worn piece counts as 999 days),
     // so any outfit with a piece worn in the last 5 days ranks below every outfit without one.
     // The three steps keep "worn today" lowest. From 6 days ago on there is no penalty at all.
@@ -1298,11 +1302,13 @@ function score(o,dateStr){
     }
   }
   
-  return daysSince(o.lastWorn)*0.5+itemScore;
+  return since(o)*0.5+itemScore;
 }
 function weatherOk(o,tempC,condition){
   const corePieces=(o.pieces||[]).map(getItem).filter(Boolean);
-  const tOk=corePieces.every(it=>{
+  const own=o.seasons||[];
+  const inRange=n=>{const r=SEASON_RANGES[n];return r&&tempC>=r.min&&tempC<r.max;};
+  const tOk=own.length?own.some(inRange):corePieces.every(it=>{
     const s=it.seasons||[];
     if(!s.length)return true;
     return s.some(season=>{const r=SEASON_RANGES[season];return r&&tempC>=r.min&&tempC<r.max;});
@@ -1335,6 +1341,7 @@ function outfitMatchesTempFilter(o,band){
       return(it.conditions||[]).includes('rainy');
     });
   }
+  if((o.seasons||[]).length)return o.seasons.includes(band);
   return(o.pieces||[]).every(pid=>{const it=getItem(pid);if(!it)return true;const s=it.seasons||[];if(!s.length)return true;return s.includes(band);});
 }
 
@@ -1541,7 +1548,8 @@ async function bulkDeleteOutfits(){
   document.getElementById('outfits-bulk-controls').style.display='none';
   renderOutfits();
   try{
-    showSavingOverlay();
+    await removePlanned(ids);
+  showSavingOverlay();
     const res=await Promise.all(ids.map(id=>apiCall({action:'deleteOutfit',id})));
     if(res.some(r=>r&&r.error))throw new Error('Failed to delete some outfits');
     showToast(`${ids.length} outfit${ids.length>1?'s':''} deleted`);
@@ -1633,14 +1641,15 @@ function renderOutfits(){
     const lovedLogs=wornLogs.filter(l=>l.loved===true||l.loved==='true');
     let lovedOutfitIds=lovedLogs.map(l=>l.outfitId);
     // Apply type filter to the outfits those logs belong to
-    let lovedOutfits=outfits.filter(o=>lovedOutfitIds.includes(o.id)&&o.id!=='__preview__');
+    let lovedOutfits=outfits.filter(o=>(o.favourite||lovedOutfitIds.includes(o.id))&&o.id!=='__preview__');
     if(tempFilters.length)lovedOutfits=lovedOutfits.filter(o=>tempFilters.some(tf=>outfitMatchesTempFilter(o,tf)));
     if(rainFilter)lovedOutfits=lovedOutfits.filter(o=>outfitMatchesTempFilter(o,'rainy'));
     if(typeFilter==='occasion')lovedOutfits=lovedOutfits.filter(o=>isOccasionOutfit(o));
     if(typeFilter==='everyday')lovedOutfits=lovedOutfits.filter(o=>!isOccasionOutfit(o)&&!isUnavailableOutfit(o));
+    if(typeFilter==='work')lovedOutfits=lovedOutfits.filter(o=>isWorkOutfit(o));
     if(typeFilter==='unavailable')lovedOutfits=lovedOutfits.filter(o=>isUnavailableOutfit(o));
     const filteredOutfitIds=new Set(lovedOutfits.map(o=>o.id));
-    outfitsFiltered=lovedLogs.filter(l=>filteredOutfitIds.has(l.outfitId)).map(l=>({...l,_isLovedLog:true}));
+    outfitsFiltered=[...lovedOutfits.filter(o=>o.favourite),...lovedLogs.filter(l=>filteredOutfitIds.has(l.outfitId)).map(l=>({...l,_isLovedLog:true}))];
     renderOutfitsPage();
     return;
   }
@@ -1735,7 +1744,7 @@ function renderOutfitsPage(){
       return`<div class="outfit-card" onclick="openWearingFromLovedLog('${o.id}')">
         ${flHtml}
         <div class="outfit-card-foot">
-          <div class="iworn">★ ${o.date?new Date((o.date.includes('T')?o.date.split('T')[0]:o.date)+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'}):''}</div>
+          <div class="iworn"><span onclick="event.stopPropagation();unloveLog('${o.id}')" style="font-size:16px;padding:4px;">★</span> ${o.date?new Date((o.date.includes('T')?o.date.split('T')[0]:o.date)+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'}):''}</div>
         </div>
       </div>`;
     }
@@ -1750,7 +1759,7 @@ function renderOutfitsPage(){
         <div class="outfit-card-badges">
           ${isUnavailableOutfit(o)?'<span class="sbadge badge-old">🚫</span>':''}${isOcc?'<span class="sbadge badge-old">🎉</span>':''}${isWorkOutfit(o)?'<span class="sbadge badge-old">💼</span>':''}
         </div>
-        <div class="iworn">${outfitWornCount}× · ${daysSinceLabel(o.lastWorn)}</div>
+        <div class="iworn">${outfitWornCount}× · ${daysSinceLabel(o.lastWorn)} <span onclick="event.stopPropagation();toggleFav('${o.id}')" style="font-size:16px;padding:4px;color:${o.favourite?'var(--ink)':'var(--ink-faint)'}">${o.favourite?'★':'☆'}</span></div>
       </div>
     </div>`;
   }).join('');
@@ -1783,6 +1792,7 @@ function openOutfitDetail(outfitId,returnTo,workMode){
   const isOcc=isOccasionOutfit(o);
   document.getElementById('outfit-detail-title').textContent=`${isOcc?'🎉 ':''}${isWorkOutfit(o)?'💼 ':''}Outfit #${o.num}`;
   document.getElementById('outfit-detail-flatlay').innerHTML=buildFlatlayCore(outfitId);
+  renderOutfitWx(o);
 
   const accSummary=document.getElementById('outfit-detail-acc-summary');
   accSummary.innerHTML='';
@@ -1838,8 +1848,8 @@ function wearOutfitFromDetail(){
   if(!currentOutfitDetailId)return;
   document.getElementById('date-pick-screen').dataset.outfitId=currentOutfitDetailId;
   const dateInput=document.getElementById('detail-date-input');
-  dateInput.value=todayStr();
-  dateInput.max=todayStr();
+  dateInput.value='';
+  mountPicker('detail-date-input');
   document.getElementById('date-pick-screen').classList.add('open');
 }
 
@@ -1865,12 +1875,13 @@ async function confirmWornFromDetail(){
   if(!o)return;
   const chosenAccs=[...document.querySelectorAll('#outfit-detail-acc-summary .acc-option.selected')]
     .map(el=>el.id.replace('dopt-',''));
-  const logDate=document.getElementById('detail-date-input').value||todayStr();
+  const logDate=document.getElementById('detail-date-input').value;
+  if(!logDate){showToast('Pick a date first');return;}
   const log={
     id:'l'+Date.now(),date:logDate,
     outfitId:o.id,outfitNum:o.num,
     pieces:o.pieces,accessories:chosenAccs,
-    tempC:weather.tempC,condition:weather.condition,weatherLabel:weather.label
+    ...wxFor(logDate)
   };
   const allWorn=[...o.pieces,...chosenAccs];
   wornLogs.push(log);
@@ -1917,7 +1928,7 @@ function openEditAccFromDetail(){
   ACC_CATS.forEach(cat=>{editAccState[cat]=[...(o.accByCat[cat]||[])];});
 
   // Infer outfit seasons from core pieces for greying
-  const outfitSeasons=inferOutfitSeasons(o.pieces||[]);
+  const outfitSeasons=(o.seasons&&o.seasons.length?new Set(o.seasons):inferOutfitSeasons(o.pieces||[]));
 
   const content=document.getElementById('edit-acc-content');
   content.innerHTML='';
@@ -2053,7 +2064,7 @@ function editLogAccFromSheet(logId,outfitId){
 
 async function deleteOutfitFromDetail(){
   if(!currentOutfitDetailId)return;
-  if(!confirm('Delete this outfit?'))return;
+  if(!confirm('Delete this outfit? Future planned days for it are removed too.'))return;
   const id=currentOutfitDetailId;
   outfits=outfits.filter(o=>o.id!==id);
   closeOutfitDetail();
@@ -2061,6 +2072,7 @@ async function deleteOutfitFromDetail(){
   try{
     showSavingOverlay();
     const res=await apiCall({action:'deleteOutfit',id});
+    if(!res.error)await removePlanned([id]);
     if(res.error)throw new Error(res.error);
     showToast('Outfit deleted');
   }catch(err){
@@ -2086,8 +2098,8 @@ function openWearing(outfitId,dateOverride){
   if(!o)return;
 
   const dateInput=document.getElementById('wearing-date-input');
-  dateInput.value=dateOverride||todayStr();
-  dateInput.max=todayStr();
+  dateInput.value=dateOverride||'';
+  mountPicker('wearing-date-input');
   const dateSec=document.getElementById('wearing-date-section');
   if(dateSec)dateSec.style.display=dateOverride?'none':'block';
   const wTitle=document.getElementById('wearing-title');
@@ -2182,6 +2194,7 @@ function selectAcc(cat,id){
 async function confirmWorn(){
   const o=outfits.find(x=>x.id===wearingOutfitId);
   if(!o)return;
+  if(!editingLogId&&!document.getElementById('wearing-date-input').value){showToast('Pick a date first');return;}
   const chosenAccs=[];
   ACC_CATS.forEach(cat=>{
     document.querySelectorAll(`#acc-opts-${cat} .acc-option.selected`).forEach(el=>{
@@ -2198,9 +2211,13 @@ async function confirmWorn(){
   if(editingLogId){
     const existingLog=wornLogs.find(l=>l.id===editingLogId);
     if(existingLog){
+      const dropped=(existingLog.accessories||[]).filter(id=>!chosenAccs.includes(id));
       existingLog.accessories=chosenAccs;
       existingLog.date=document.getElementById('wearing-date-input').value||normaliseDate(existingLog.date)||logDate;
       settleWornStats();
+      forgetLog({date:existingLog.date,accessories:dropped});
+      resetSugg();
+      dropped.map(getItem).filter(Boolean).forEach(it=>apiCall({action:'updateItem',data:it}));
       editingLogId=null;
       closeWearing();
       renderCalendar();
@@ -2230,11 +2247,12 @@ async function confirmWorn(){
     id:'l'+Date.now(),date:logDate,
     outfitId:o.id,outfitNum:o.num,
     pieces:o.pieces,accessories:chosenAccs,
-    tempC:weather.tempC,condition:weather.condition,weatherLabel:weather.label
+    ...wxFor(logDate)
   };
   const allWorn=[...o.pieces,...chosenAccs];
   wornLogs.push(log);
-  settleWornStats(); // last worn and counts follow the day logged for
+  settleWornStats();
+  resetSugg();
   closeWearing();
   renderCalendar();
   try{
@@ -3480,7 +3498,8 @@ function renderSuggestionPage(wrap,pages,pageIdx,dateStr,isFuture,pool,tempC,con
 
 // ===== VARIETY SUGGESTIONS =====
 function getVariedSuggestions(pool,max,dateStr){
-  const sorted=pool.slice().sort((a,b)=>score(b,dateStr)-score(a,dateStr));
+  const plan=plannedBefore(dateStr),sc=new Map(pool.map(o=>[o.id,score(o,dateStr,plan)]));
+  const sorted=pool.slice().sort((a,b)=>sc.get(b.id)-sc.get(a.id));
   const picks=[];
   const usedPieces=new Set();
 
@@ -3659,6 +3678,7 @@ async function deleteLog(logId,dateStr,isFuture){
 
   // Remove log first
   wornLogs=wornLogs.filter(l=>l.id!==logId);
+  forgetLog(log);
   suggestionCache={};
   suggestionPages={};
   suggestionPageIndex={};
@@ -3695,11 +3715,57 @@ async function deleteLog(logId,dateStr,isFuture){
 function closeDayDetail(){document.getElementById('day-detail').classList.remove('open');}
 
 
+function resetSugg(){suggestionCache={};suggestionPages={};suggestionPageIndex={};}
+function wxFor(d){const w=(d!==todayStr()&&forecast.find(f=>f.date===d))||weather;return{tempC:w.tempC,condition:w.condition,weatherLabel:w.label};}
+// Clear the date a removed log left behind on anything no other past log covers
+function forgetLog(log){
+  const d=normaliseDate(log.date),t=todayStr();if(d>t)return;
+  const past=wornLogs.filter(l=>normaliseDate(l.date)<=t);
+  [...(log.pieces||[]),...(log.accessories||[])].forEach(id=>{const it=getItem(id);
+    if(it&&it.lastWorn===d&&!past.some(l=>[...(l.pieces||[]),...(l.accessories||[])].includes(id))){it.lastWorn='';it.wornCount=Math.max(0,it.wornCount-1);}});
+  const o=outfits.find(x=>x.id===log.outfitId);
+  if(o&&o.lastWorn===d&&!past.some(l=>l.outfitId===o.id))o.lastWorn='';
+}
+async function removePlanned(ids){
+  const t=todayStr(),gone=wornLogs.filter(l=>ids.includes(l.outfitId)&&normaliseDate(l.date)>t);
+  wornLogs=wornLogs.filter(l=>!gone.includes(l));resetSugg();
+  for(const l of gone)await apiCall({action:'deleteLog',id:l.id});
+  localStorage.removeItem(CACHE_KEYS.logs);renderCalendar();
+}
+async function saveOutfitField(o){
+  resetSugg();localStorage.removeItem(CACHE_KEYS.outfits);
+  const res=await apiCall({action:'updateOutfit',data:{...o,accByCat:JSON.stringify(o.accByCat)}});
+  if(res.error)showToast('Could not save: '+res.error);
+}
+function toggleFav(id){const o=outfits.find(x=>x.id===id);o.favourite=!o.favourite;renderOutfits();saveOutfitField(o);}
+async function unloveLog(id){const l=wornLogs.find(x=>x.id===id);l.loved=false;renderOutfits();localStorage.removeItem(CACHE_KEYS.logs);const r=await apiCall({action:'updateLog',data:l});if(r.error)showToast('Could not save: '+r.error);}
+function renderOutfitWx(o){
+  const own=o.seasons||[],on=own.length?new Set(own):(inferOutfitSeasons(o.pieces||[])||new Set());
+  document.getElementById('outfit-wx').innerHTML=Object.keys(SEASON_RANGES).map(n=>`<button class="catbtn${on.has(n)?' active':''}" onclick="setOutfitWx('${o.id}','${n}')">${n[0].toUpperCase()+n.slice(1)}</button>`).join('')+(own.length?`<button class="catbtn" onclick="setOutfitWx('${o.id}')">Reset to items</button>`:'');
+}
+function setOutfitWx(id,n){
+  const o=outfits.find(x=>x.id===id);
+  const set=new Set((o.seasons||[]).length?o.seasons:(inferOutfitSeasons(o.pieces||[])||[]));
+  if(n){set.has(n)?set.delete(n):set.add(n);if(!set.size){showToast('Keep at least one');return;}}
+  o.seasons=n?[...set]:[];renderOutfitWx(o);renderOutfits();saveOutfitField(o);
+}
+function mountPicker(id,month){
+  const inp=document.getElementById(id);
+  let box=document.getElementById(id+'-cal');
+  if(!box){box=document.createElement('div');box.id=id+'-cal';box.style.maxWidth='320px';inp.after(box);}
+  const [y,m]=(month||(inp.value||todayStr()).slice(0,7)).split('-').map(Number);
+  const nav=(k,t)=>`<button class="catbtn" onclick="mountPicker('${id}','${dayStr(new Date(y,m-1+k,1)).slice(0,7)}')">${t}</button>`;
+  let h=`<div style="display:flex;justify-content:space-between;align-items:center;">${nav(-1,'‹')}<span>${new Date(y,m-1,1).toLocaleDateString('en-GB',{month:'long',year:'numeric'})}</span>${nav(1,'›')}</div><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:2px;">`;
+  h+=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>`<div class="cal-dow">${d}</div>`).join('')+'<div></div>'.repeat((new Date(y,m-1,1).getDay()+6)%7);
+  for(let d=1;d<=new Date(y,m,0).getDate();d++){const v=dayStr(new Date(y,m-1,d));h+=`<button class="catbtn${inp.value===v?' active':''}" style="padding:8px 0;" onclick="document.getElementById('${id}').value='${v}';mountPicker('${id}')">${d}</button>`;}
+  box.innerHTML=h+'</div>';
+}
+
 // ===== DELETE IMPOSSIBLE OUTFITS (run deleteImpossibleOutfits() from the browser console on a computer) =====
 // An outfit whose core pieces share no common season can never be suggested. This lists them, asks once, then deletes them
 // one at a time (deleting in parallel can remove the wrong sheet row). Past calendar days that used them keep their picture.
 async function deleteImpossibleOutfits(){
-  const bad=outfits.filter(o=>!String(o.id).startsWith('__')&&outfitSeasonsConflict(o.pieces||[]));
+  const bad=outfits.filter(o=>!String(o.id).startsWith('__')&&!(o.seasons||[]).length&&outfitSeasonsConflict(o.pieces||[]));
   if(!bad.length){console.log('No impossible outfits found.');showToast('No impossible outfits found');return;}
   const worn=bad.filter(o=>wornLogs.some(l=>l.outfitId===o.id)).length;
   console.log(`Impossible outfits: ${bad.length} (${worn} have been worn). Outfit numbers:`,bad.map(o=>o.num).join(', '));
