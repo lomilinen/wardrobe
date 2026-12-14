@@ -3762,7 +3762,7 @@ function mountPicker(id,month){
   const nav=(k,t)=>`<button class="catbtn" onclick="mountPicker('${id}','${dayStr(new Date(y,m-1+k,1)).slice(0,7)}')">${t}</button>`;
   let h=`<div style="display:flex;justify-content:space-between;align-items:center;">${nav(-1,'‹')}<span>${new Date(y,m-1,1).toLocaleDateString('en-GB',{month:'long',year:'numeric'})}</span>${nav(1,'›')}</div><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:2px;">`;
   h+=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>`<div class="cal-dow">${d}</div>`).join('')+'<div></div>'.repeat((new Date(y,m-1,1).getDay()+6)%7);
-  for(let d=1;d<=new Date(y,m,0).getDate();d++){const v=dayStr(new Date(y,m-1,d));h+=`<button class="catbtn${inp.value===v?' active':''}" style="padding:8px 0;" onclick="document.getElementById('${id}').value='${v}';mountPicker('${id}')">${d}</button>`;}
+  for(let d=1;d<=new Date(y,m,0).getDate();d++){const v=dayStr(new Date(y,m-1,d));h+=`<button class="catbtn${inp.value===v?' active':''}" style="padding:8px 0;${v===todayStr()?'outline:2px solid var(--ink);outline-offset:1px;font-weight:700;':''}" onclick="document.getElementById('${id}').value='${v}';mountPicker('${id}')">${d}</button>`;}
   box.innerHTML=h+'</div>';
 }
 
