@@ -2665,6 +2665,11 @@ function openEditModal(id){
   },50);
 }
 
+function togglePairedFav(id){
+  toggleFav(id);
+  pairedOutfitsForModal=pairedOutfitsForModal.map(o=>outfits.find(x=>x.id===o.id)||o);
+  renderPairedOutfits();
+}
 function renderPairedOutfits(){
   const item=items.find(i=>i.id===editingItemId);
   const isCore=item&&CORE_CATS.includes(item.cat);
@@ -2689,7 +2694,7 @@ function renderPairedOutfits(){
       <div style="font-size:8px;color:var(--ink-muted);text-align:center;margin-top:4px;">${outfitWearCount(o.id)}x ${daysSince(o.lastWorn)}d ago</div>
       ${isMarked?'<div class="paired-remove-badge">Unlink</div>':''}
       ${isBulkSel?'<div class="paired-remove-badge" style="background:var(--sage);">✓</div>':''}
-      ${!pairedBulkMode?`<button class="paired-outfit-open-btn" onclick="event.stopPropagation();openOutfitFromItem('${o.id}')">Open</button>`:''}
+      ${!pairedBulkMode?`<div style="display:flex;"><button class="paired-outfit-open-btn" aria-label="Favourite" style="width:36%;font-size:15px;background:var(--cream);color:var(--ink);border-top:1px solid var(--border);" onclick="event.stopPropagation();togglePairedFav('${o.id}')">${o.favourite?'★':'☆'}</button><button class="paired-outfit-open-btn" style="width:64%;" onclick="event.stopPropagation();openOutfitFromItem('${o.id}')">Open</button></div>`:''}
     </div>`;
   }).join('')}</div>`;
 
