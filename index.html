@@ -1546,7 +1546,7 @@ async function bulkDeleteOutfits(){
   document.getElementById('outfits-select-btn').textContent='Select';
   document.getElementById('outfits-select-btn').classList.remove('active');
   document.getElementById('outfits-bulk-controls').style.display='none';
-  renderOutfits();
+  renderOutfits(true);
   try{
     await removePlanned(ids);
   showSavingOverlay();
@@ -1618,13 +1618,13 @@ function spreadWithinTies(list,keyFn){
   return out;
 }
 
-function renderOutfits(){
+function renderOutfits(keepPage){
   const sort=OUTFITS_SORTS[outfitsSortIdx]||'score-high';
   const typeFilter=OUTFITS_TYPES[outfitsTypeIdx]||'';
   // Sync dropdown to current filter
   const dropdown=document.getElementById('outfits-type-select');
   if(dropdown)dropdown.value=typeFilter||'everyday';
-  outfitsPage=0;
+  if(keepPage!==true)outfitsPage=0;
 
   // Update weather button label
   const wCount=outfitsWeatherFilters.size;
@@ -2068,7 +2068,7 @@ async function deleteOutfitFromDetail(){
   const id=currentOutfitDetailId;
   outfits=outfits.filter(o=>o.id!==id);
   closeOutfitDetail();
-  renderOutfits();
+  renderOutfits(true);
   try{
     showSavingOverlay();
     const res=await apiCall({action:'deleteOutfit',id});
@@ -3742,8 +3742,8 @@ async function saveOutfitField(o){
   const res=await apiCall({action:'updateOutfit',data:{...o,accByCat:JSON.stringify(o.accByCat)}});
   if(res.error)showToast('Could not save: '+res.error);
 }
-function toggleFav(id){const o=outfits.find(x=>x.id===id);o.favourite=!o.favourite;renderOutfits();saveOutfitField(o);}
-async function unloveLog(id){const l=wornLogs.find(x=>x.id===id);l.loved=false;renderOutfits();localStorage.removeItem(CACHE_KEYS.logs);const r=await apiCall({action:'updateLog',data:l});if(r.error)showToast('Could not save: '+r.error);}
+function toggleFav(id){const o=outfits.find(x=>x.id===id);o.favourite=!o.favourite;renderOutfits(true);saveOutfitField(o);}
+async function unloveLog(id){const l=wornLogs.find(x=>x.id===id);l.loved=false;renderOutfits(true);localStorage.removeItem(CACHE_KEYS.logs);const r=await apiCall({action:'updateLog',data:l});if(r.error)showToast('Could not save: '+r.error);}
 function renderOutfitWx(o){
   const own=o.seasons||[],on=own.length?new Set(own):(inferOutfitSeasons(o.pieces||[])||new Set());
   document.getElementById('outfit-wx').innerHTML=Object.keys(SEASON_RANGES).map(n=>`<button class="catbtn${on.has(n)?' active':''}" onclick="setOutfitWx('${o.id}','${n}')">${n[0].toUpperCase()+n.slice(1)}</button>`).join('')+(own.length?`<button class="catbtn" onclick="setOutfitWx('${o.id}')">Reset to items</button>`:'');
@@ -3752,7 +3752,7 @@ function setOutfitWx(id,n){
   const o=outfits.find(x=>x.id===id);
   const set=new Set((o.seasons||[]).length?o.seasons:(inferOutfitSeasons(o.pieces||[])||[]));
   if(n){set.has(n)?set.delete(n):set.add(n);if(!set.size){showToast('Keep at least one');return;}}
-  o.seasons=n?[...set]:[];renderOutfitWx(o);renderOutfits();saveOutfitField(o);
+  o.seasons=n?[...set]:[];renderOutfitWx(o);renderOutfits(true);saveOutfitField(o);
 }
 function mountPicker(id,month){
   const inp=document.getElementById(id);
